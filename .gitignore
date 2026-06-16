@@ -1,0 +1,18 @@
+# html-to-skill
+
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+
+# Build artifacts
+site-skill/
+skill-*/
+raw/
+extracted/
+compressed/
+
+# OS
+.DS_Store
+Thumbs.db
