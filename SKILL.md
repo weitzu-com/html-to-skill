@@ -249,17 +249,17 @@ skill-<站点名>/
 
 ## 脚本资产
 
-| 脚本 | 用途 | 阶段 |
-|------|------|------|
-| `scripts/recon.sh` | 自动勘测（curl探测+站点类型启发） | ① |
-| `scripts/mirror_wget.sh` | wget 全站镜像（方案A） | ② |
-| `scripts/mirror_scrapling.py` | Scrapling Spider（方案D） | ② |
-| `scripts/extract_batch.py` | 批量 HTML→MD 提取 | ③ |
-| `scripts/distill.py` | LLM 语义蒸馏（调用 Claude API） | ④ |
-| `scripts/build_index.py` | 倒排索引 + 关键词表生成 | ⑤ |
-| `scripts/package_skill.py` | 从 compressed/ 打包 Skill 目录 | ⑥ |
-| `scripts/verify_skill.sh` | 五维验证 + 链接完整性 | ⑦ |
-| `scripts/pipeline.sh` | 一键全流程（编排七阶段） | 全部 |
+| 脚本 | 用途 | 阶段 | 状态 |
+|------|------|------|------|
+| `scripts/recon.sh` | 自动勘测（curl探测+站点类型启发） | ① | ✅ 已实现 |
+| `scripts/mirror_wget.sh` | wget 全站镜像（方案A） | ② | ✅ 已实现 |
+| `scripts/mirror_scrapling.py` | Scrapling Spider（方案D） | ② | ⏳ 待开发 |
+| `scripts/extract_batch.py` | 批量 HTML→MD 提取 | ③ | ✅ 已实现 |
+| `scripts/distill.py` | LLM 语义蒸馏（调用 Claude API） | ④ | ⏳ 待开发 |
+| `scripts/build_index.py` | 倒排索引 + 关键词表生成 | ⑤ | ⏳ 待开发 |
+| `scripts/package_skill.py` | 从 compressed/ 打包 Skill 目录 | ⑥ | ✅ 已实现 |
+| `scripts/verify_skill.sh` | 五维验证 + 链接完整性 | ⑦ | ✅ 已实现 |
+| `scripts/pipeline.sh` | 一键全流程（编排七阶段） | 全部 | ⏳ 待开发 |
 
 ---
 

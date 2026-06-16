@@ -12,6 +12,7 @@ import os
 import sys
 import json
 import re
+import html as _html
 import argparse
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -32,6 +33,9 @@ except ImportError:
 if not HAS_BS4 and not HAS_SCRAPLING:
     print("❌ 需要 Scrapling 或 BeautifulSoup。请安装: pip install beautifulsoup4 lxml")
     sys.exit(1)
+if not HAS_BS4:
+    print("❌ Scrapling 正文清洗依赖 BeautifulSoup4。请安装: pip install beautifulsoup4 lxml")
+    sys.exit(1)
 
 
 def extract_text(html: str, url: str, url_path: str) -> dict:
@@ -50,6 +54,7 @@ def extract_text(html: str, url: str, url_path: str) -> dict:
     }
 
     try:
+        # ---- 正文容器查找：Scrapling 做 CSS 选择器查找 ----
         if HAS_SCRAPLING:
             sel = Selector(html)
             result["title"] = sel.css("title::text").get(default="").strip()
@@ -57,78 +62,63 @@ def extract_text(html: str, url: str, url_path: str) -> dict:
                 sel.css('meta[name="description"]::attr(content)').get(default="")
                 or sel.css('meta[property="og:description"]::attr(content)').get(default="")
             ).strip()
-
-            # 正文提取：尝试常见内容容器
-            content_sel = None
+            content_html = html
             for css in ["article", "main", ".content", ".markdown-body",
                         '[role="main"]', "#content", ".post-content",
                         ".entry-content", ".documentation"]:
                 content_sel = sel.css(css)
                 if content_sel.get():
+                    content_html = content_sel.get()
                     break
-
-            if not content_sel or not content_sel.get():
-                content_sel = sel.css("body")
-
-            # 移除导航/页脚等噪音
-            body_html = content_sel.get() or html
-
-            # 用 Scrapling 转为纯文本 + 保留结构
-            lines = []
-            for elem in sel.css("h1,h2,h3,h4,p,pre,table,ul,ol,blockquote").getall():
-                # 简化处理：标记不同层级
-                tag = elem.css("*").get()  # 这个简化了，实际需要区分标签
-                lines.append(elem.strip())
-
-            result["body"] = body_html
-
         else:
-            # BeautifulSoup 回退
-            soup = BeautifulSoup(html, "lxml")
+            content_html = html
 
-            # 标题
+        # ---- BS4 做正文清洗（噪音剔除 + 结构化提取） ----
+        soup = BeautifulSoup(content_html, "lxml")
+
+        if not result["title"]:
             title_tag = soup.find("title")
             result["title"] = title_tag.get_text().strip() if title_tag else ""
 
-            # 描述
+        if not result["description"]:
             desc_tag = soup.find("meta", attrs={"name": "description"})
             if not desc_tag:
                 desc_tag = soup.find("meta", attrs={"property": "og:description"})
             result["description"] = desc_tag.get("content", "").strip() if desc_tag else ""
 
-            # 正文：去除噪音元素
-            for noise in soup.find_all(["nav", "footer", "script", "style", "noscript"]):
-                noise.decompose()
-            for noise in soup.find_all(class_=re.compile(r"(sidebar|footer|nav|ad|banner|cookie)", re.I)):
-                noise.decompose()
+        # 正文：去除噪音元素
+        for noise in soup.find_all(["nav", "footer", "script", "style", "noscript"]):
+            noise.decompose()
+        for noise in soup.find_all(class_=re.compile(r"(sidebar|footer|nav|ad|banner|cookie)", re.I)):
+            noise.decompose()
 
-            content = soup.find("article") or soup.find("main") or soup.find(class_=re.compile(r"(content|markdown|post)", re.I))
-            if not content:
-                content = soup.find("body") or soup
+        content = soup.find("article") or soup.find("main") or soup.find(class_=re.compile(r"(content|markdown|post)", re.I))
+        if not content:
+            content = soup.find("body") or soup
 
-            result["body"] = str(content)
+        result["body"] = str(content)
 
-            # 图片
-            for img in soup.find_all("img"):
-                src = img.get("src", "")
-                alt = img.get("alt", "")
-                if src:
-                    result["images"].append({"src": src, "alt": alt})
+        # 图片
+        for img in soup.find_all("img"):
+            src = img.get("src", "")
+            alt = img.get("alt", "")
+            if src:
+                result["images"].append({"src": src, "alt": alt})
 
-            # 代码块
-            for pre in soup.find_all("pre"):
-                code = pre.find("code")
-                lang = ""
-                if code and code.get("class"):
-                    for c in code["class"]:
-                        if c.startswith("language-") or c.startswith("lang-"):
-                            lang = c.split("-", 1)[1]
-                            break
-                text = code.get_text() if code else pre.get_text()
-                result["code_blocks"].append({"language": lang, "code": text})
+        # 代码块
+        for pre in soup.find_all("pre"):
+            code = pre.find("code")
+            lang = ""
+            if code and code.get("class"):
+                for c in code["class"]:
+                    if c.startswith("language-") or c.startswith("lang-"):
+                        lang = c.split("-", 1)[1]
+                        break
+            text = code.get_text() if code else pre.get_text()
+            result["code_blocks"].append({"language": lang, "code": text})
 
-            # 表格检测
-            result["has_tables"] = len(soup.find_all("table")) > 0
+        # 表格检测
+        result["has_tables"] = len(soup.find_all("table")) > 0
 
     except Exception as e:
         result["error"] = str(e)
@@ -151,7 +141,61 @@ def html_to_md(result: dict) -> str:
     md += f"> 来源: {result['url']}\n\n"
 
     body = result["body"]
-    # BeautifulSoup 的 body 默认是 HTML 字符串，尝试简单的 HTML→MD 转换
+
+    # === 保护嵌套块（在通用标签剥离前保护代码块和表格，避免破碎）===
+
+    # 保护 <pre><code>...</code></pre>（含语言声明）
+    _code_blocks = {}
+    def _save_code(m):
+        idx = len(_code_blocks)
+        raw = m.group(0)
+        lang = ""
+        lm = re.search(r'<code[^>]*class="[^"]*(?:language-|lang-)(\w+)[^"]*"[^>]*>', raw)
+        if lm:
+            lang = lm.group(1)
+        code_text = re.sub(r'</?code[^>]*>', '', raw)
+        code_text = re.sub(r'<[^>]+>', '', code_text)
+        code_text = _html.unescape(code_text.strip())
+        placeholder = f"__PROTECTED_CODE_{idx}__"
+        _code_blocks[placeholder] = f"```{lang}\n{code_text}\n```"
+        return placeholder
+    body = re.sub(r'<pre[^>]*>\s*<code[^>]*>.*?</code>\s*</pre>', _save_code, body, flags=re.DOTALL)
+
+    # 保护裸 <pre>...</pre>（无嵌套 <code>）
+    def _save_pre(m):
+        idx = len(_code_blocks)
+        code_text = re.sub(r'<[^>]+>', '', m.group(0))
+        code_text = _html.unescape(code_text.strip())
+        placeholder = f"__PROTECTED_CODE_{idx}__"
+        _code_blocks[placeholder] = f"```\n{code_text}\n```"
+        return placeholder
+    body = re.sub(r'<pre[^>]*>(.*?)</pre>', _save_pre, body, flags=re.DOTALL)
+
+    # 保护 <table>...</table>
+    _tables = {}
+    def _save_table(m):
+        idx = len(_tables)
+        raw = m.group(0)
+        inner = re.sub(r'</?(?:thead|tbody|tfoot)[^>]*>', '', raw)
+        rows = re.findall(r'<tr[^>]*>(.*?)</tr>', inner, flags=re.DOTALL)
+        md_rows = []
+        for ri, row_html in enumerate(rows):
+            cells = re.findall(r'<t[dh][^>]*>(.*?)</t[dh]>', row_html, flags=re.DOTALL)
+            cleaned = []
+            for c in cells:
+                txt = re.sub(r'<[^>]+>', '', c)
+                txt = re.sub(r'\s+', ' ', txt).strip()
+                txt = txt.replace('|', '\\|')
+                cleaned.append(txt)
+            md_rows.append("| " + " | ".join(cleaned) + " |")
+            if ri == 0:
+                md_rows.append("| " + " | ".join(["---"] * len(cleaned)) + " |")
+        placeholder = f"__PROTECTED_TABLE_{idx}__"
+        _tables[placeholder] = "\n".join(md_rows) if md_rows else ""
+        return placeholder
+    body = re.sub(r'<table[^>]*>.*?</table>', _save_table, body, flags=re.DOTALL)
+
+    # === 正则替换链（简单 HTML→Markdown 转换）===
     body = re.sub(r"<h1[^>]*>(.*?)</h1>", r"# \1", body, flags=re.DOTALL)
     body = re.sub(r"<h2[^>]*>(.*?)</h2>", r"## \1", body, flags=re.DOTALL)
     body = re.sub(r"<h3[^>]*>(.*?)</h3>", r"### \1", body, flags=re.DOTALL)
@@ -164,6 +208,12 @@ def html_to_md(result: dict) -> str:
     body = re.sub(r"<img[^>]*src=[\"']([^\"']+)[\"'][^>]*alt=[\"']([^\"']*)[\"'][^>]*/?>", r"![\2](\1)", body, flags=re.DOTALL)
     body = re.sub(r"<li[^>]*>(.*?)</li>", r"- \1", body, flags=re.DOTALL)
     body = re.sub(r"<[^>]+>", "", body)  # 去除残留标签
+
+    # === 恢复保护块 ===
+    for placeholder, md_table in _tables.items():
+        body = body.replace(placeholder, f"\n{md_table}\n")
+    for placeholder, md_code in _code_blocks.items():
+        body = body.replace(placeholder, f"\n{md_code}\n")
 
     md += body
     md = re.sub(r"\n{3,}", "\n\n", md)  # 压缩多余空行

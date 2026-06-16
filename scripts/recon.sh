@@ -114,6 +114,8 @@ elif [ "$JS_LEVEL" = "none" ] && [ "$HTTP_CODE" = "200" ]; then
 elif [ "$JS_LEVEL" = "heavy" ]; then
     echo "**推荐方案**: E — OpenCLI browser（SPA，需浏览器渲染）" >> "$REPORT"
     echo "**备用方案**: C — mdream crawl（含 Playwright）" >> "$REPORT"
+elif [ "$HTTP_CODE" = "403" ] || [ "$HTTP_CODE" = "503" ]; then
+    echo "**推荐方案**: D — Scrapling StealthyFetcher（HTTP $HTTP_CODE，需反反爬）" >> "$REPORT"
 else
     echo "**推荐方案**: C — mdream crawl（通用站）" >> "$REPORT"
     echo "**备用方案**: D — Scrapling Spider" >> "$REPORT"
@@ -129,6 +131,15 @@ if [ "$JS_LEVEL" = "heavy" ]; then
 fi
 if echo "$HTML" | grep -qi 'login\|sign-in\|signin'; then
     echo "- ⚠️ 登录风险：可能需要已登录态" >> "$REPORT"
+fi
+if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "000" ]; then
+    echo "- ⚠️ HTTP $HTTP_CODE 非正常响应" >> "$REPORT"
+    case "$HTTP_CODE" in
+        403) echo "  - 403 禁止访问：服务器拒绝了请求。可能需要 StealthyFetcher 或登录态" >> "$REPORT" ;;
+        503) echo "  - 503 服务不可用：服务器暂时无法处理请求（限流或维护中）" >> "$REPORT" ;;
+        429) echo "  - 429 请求过多：已触发限流，需降低频率或使用代理" >> "$REPORT" ;;
+        *)   echo "  - HTTP $HTTP_CODE 可能影响抓取成功率，建议排查" >> "$REPORT" ;;
+    esac
 fi
 
 echo "" >> "$REPORT"

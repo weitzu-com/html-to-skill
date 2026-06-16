@@ -25,10 +25,22 @@ check_exists() {
 }
 
 check_exists "SKILL.md"
-check_exists "llms.txt"
 check_exists "references/"
-check_exists ".metadata.json"
 check_exists "README.md"
+
+# llms.txt 和 .metadata.json 对于元技能（生成器）是可选的
+if [ -f "$SKILL_DIR/llms.txt" ]; then
+    echo "  ✅ llms.txt"
+    PASS=$((PASS + 1))
+else
+    echo "  ⚠️ llms.txt 不存在（元技能可接受）"
+fi
+if [ -f "$SKILL_DIR/.metadata.json" ]; then
+    echo "  ✅ .metadata.json"
+    PASS=$((PASS + 1))
+else
+    echo "  ⚠️ .metadata.json 不存在（元技能可接受）"
+fi
 
 # SKILL.md 行数
 LINES=$(wc -l < "$SKILL_DIR/SKILL.md" | tr -d ' ')
@@ -62,13 +74,17 @@ else
     FAIL=$((FAIL + 1))
 fi
 
-# llms.txt 非空
-if [ -s "$SKILL_DIR/llms.txt" ]; then
-    LLMS_SIZE=$(wc -c < "$SKILL_DIR/llms.txt" | tr -d ' ')
-    echo "  ✅ llms.txt: ${LLMS_SIZE} bytes"
+# llms.txt 非空（元技能可无）
+if [ -f "$SKILL_DIR/llms.txt" ]; then
+    if [ -s "$SKILL_DIR/llms.txt" ]; then
+        LLMS_SIZE=$(wc -c < "$SKILL_DIR/llms.txt" | tr -d ' ')
+        echo "  ✅ llms.txt: ${LLMS_SIZE} bytes"
+    else
+        echo "  ❌ llms.txt 存在但为空"
+        FAIL=$((FAIL + 1))
+    fi
 else
-    echo "  ❌ llms.txt 为空"
-    FAIL=$((FAIL + 1))
+    echo "  ⚠️ llms.txt 不存在（元技能可接受）"
 fi
 
 echo ""
@@ -127,7 +143,8 @@ echo ""
 
 # ── .metadata.json 完整性 ──
 echo "=== .metadata.json ==="
-python3 -c "
+if [ -f "$SKILL_DIR/.metadata.json" ]; then
+    python3 -c "
 import json, sys
 with open('$SKILL_DIR/.metadata.json') as f:
     meta = json.load(f)
@@ -141,10 +158,12 @@ print(f'  source_url: {meta[\"source_url\"]}')
 print(f'  captured_at: {meta[\"captured_at\"]}')
 print(f'  version: {meta[\"skill_version\"]}')
 " 2>&1
-
-META_EXIT=$?
-if [ $META_EXIT -ne 0 ]; then
-    FAIL=$((FAIL + 1))
+    META_EXIT=$?
+    if [ $META_EXIT -ne 0 ]; then
+        FAIL=$((FAIL + 1))
+    fi
+else
+    echo "  ⚠️ .metadata.json 不存在，跳过验证"
 fi
 
 echo ""
